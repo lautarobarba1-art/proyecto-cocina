@@ -76,3 +76,49 @@ test("classId debe ser UUID", () => {
   assert.equal(validateReservationBody({ ...base(), classId: "abc" }).ok, false);
   assert.equal(validateReservationBody({ ...base(), classId: 5 }).ok, false);
 });
+
+test("los errores indican el campo y explican qué corregir", () => {
+  const cases: Array<[Record<string, unknown>, string, RegExp]> = [
+    [{ phone: "llamame" }, "phone", /solo puede tener números/],
+    [{ phone: "123" }, "phone", /entre 6 y 15 números/],
+    [{ phone: "34-92+1111" }, "phone", /va solo al principio/],
+    [{ phone: "------" }, "phone", /entre 6 y 15 números/],
+    [{ name: "12345" }, "name", /incluir letras/],
+    [{ name: "   " }, "name", /Escribí tu nombre/],
+    [{ email: "a@b.com,c@d.com" }, "email", /una sola dirección/],
+    [{ email: "sin-arroba" }, "email", /nombre@dominio\.com/],
+    [{ notes: "x".repeat(1001) }, "notes", /1001 caracteres/],
+    [{ spots: "2abc" }, "spots", /número entero/],
+    [{ spots: 20 }, "spots", /entre 1 y 15/],
+  ];
+  for (const [over, field, re] of cases) {
+    const r = validateReservationBody({ ...base(), ...over });
+    assert.equal(r.ok, false);
+    if (!r.ok) {
+      assert.equal(r.field, field);
+      assert.match(r.message, re);
+    }
+  }
+});
+
+test("teléfono: acepta los formatos habituales de celular argentino", () => {
+  const ok = [
+    "3492111111",
+    "349211111",
+    "+54 9 3492 11-1111",
+    "+5493492111111",
+    "+54 9 3492 111111",
+    "0054 9 3492 111111",
+    "(3492) 15-111111",
+    "3492 15 111111",
+    "3492-111111",
+    "03492 15111111",
+    "+54 (9) 3492 11.1111",
+    "54 9 3492 111111",
+  ];
+  for (const phone of ok) {
+    const r = validateReservationBody({ ...base(), phone });
+    assert.ok(r.ok, `debería aceptar "${phone}"`);
+    if (r.ok) assert.equal(r.value.customerPhone, phone);
+  }
+});

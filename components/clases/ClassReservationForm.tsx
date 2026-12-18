@@ -1,4 +1,5 @@
 "use client";
+import { validateReservationBody } from "@/lib/reservations/validate";
 import * as React from "react";
 import { Button } from "@/components/ui/Button";
 import {
@@ -132,6 +133,20 @@ export function ClassReservationForm({
       return;
     }
 
+    // Misma validación que el servidor: explica qué campo corregir antes de enviar.
+    const check = validateReservationBody({
+      classId,
+      name: nombre,
+      email,
+      phone: telefono,
+      notes: mensaje,
+      spots: cupos,
+    });
+    if (!check.ok) {
+      setError(check.message);
+      return;
+    }
+
     setLoading(true);
     try {
       const res = await fetch("/api/reservations", {
@@ -159,6 +174,8 @@ export function ClassReservationForm({
           setError("Esta sesión fue cancelada.");
         } else if (code === "duplicate") {
           setError("Ya tenés una reserva registrada para esta sesión.");
+        } else if (code === "missing_or_invalid_fields" && typeof json?.message === "string") {
+          setError(json.message);
         } else if (code === "invalid_spots") {
           setError("La cantidad de cupos elegida no es válida para esta clase.");
         } else {

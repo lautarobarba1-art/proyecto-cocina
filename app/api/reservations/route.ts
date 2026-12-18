@@ -41,7 +41,7 @@ export async function POST(req: Request) {
   const parsed = validateReservationBody(payload);
   if (!parsed.ok) {
     return NextResponse.json(
-      { error: "missing_or_invalid_fields" },
+      { error: "missing_or_invalid_fields", field: parsed.field, message: parsed.message },
       { status: 400 },
     );
   }
