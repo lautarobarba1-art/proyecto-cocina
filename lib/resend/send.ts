@@ -24,6 +24,28 @@ import {
   type EmailAdminLowOccupancyData,
 } from "./template";
 
+import { createHash } from "node:crypto";
+
+/**
+ * Envía vía Resend con una Idempotency-Key derivada del contenido (destinatario,
+ * asunto y HTML). Si el envío original llegó a Resend pero nosotros lo dimos por
+ * fallido (timeout de 5 s en notify.ts, corte de red), el reintento automático
+ * manda exactamente el mismo contenido: con la misma key Resend devuelve el
+ * envío original en lugar de mandar un segundo correo. Las keys de Resend
+ * duran 24 h.
+ */
+type SendPayload = Parameters<typeof resend.emails.send>[0];
+
+function sendEmailIdempotent(payload: SendPayload) {
+  const key = createHash("sha256")
+    .update(
+      JSON.stringify([payload.from, payload.to, payload.subject, payload.html ?? payload.text ?? ""]),
+    )
+    .digest("hex")
+    .slice(0, 64);
+  return resend.emails.send(payload, { idempotencyKey: `menesteres-${key}` });
+}
+
 /**
  * Email al cliente cuando hace una reserva.
  */
@@ -32,7 +54,7 @@ export async function sendEmailReservaConfirmacion(
 ): Promise<{ success: boolean; error?: string }> {
   try {
     const html = templateReservaConfirmacion(data);
-    const result = await resend.emails.send({
+    const result = await sendEmailIdempotent({
       from: FROM_EMAIL,
       to: data.customerEmail,
       subject: `Reserva recibida — falta confirmar el pago: ${data.className}`,
@@ -59,7 +81,7 @@ export async function sendEmailReservaConfirmada(
 ): Promise<{ success: boolean; error?: string }> {
   try {
     const html = templateReservaConfirmada(data);
-    const result = await resend.emails.send({
+    const result = await sendEmailIdempotent({
       from: FROM_EMAIL,
       to: data.customerEmail,
       subject: `✓ Pago confirmado: ${data.className}`,
@@ -88,7 +110,7 @@ export async function sendEmailReservaCancelada(
 ): Promise<{ success: boolean; error?: string }> {
   try {
     const html = templateReservaCancelada(customerName, className);
-    const result = await resend.emails.send({
+    const result = await sendEmailIdempotent({
       from: FROM_EMAIL,
       to: customerEmail,
       subject: `Reserva cancelada: ${className}`,
@@ -119,7 +141,7 @@ export async function sendEmailReservaCanceladaPorFaltaComprobante(
 ): Promise<{ success: boolean; error?: string }> {
   try {
     const html = templateReservaCanceladaPorFaltaComprobante(customerName, className);
-    const result = await resend.emails.send({
+    const result = await sendEmailIdempotent({
       from: FROM_EMAIL,
       to: customerEmail,
       subject: `Reserva cancelada: ${className}`,
@@ -147,7 +169,7 @@ export async function sendEmailRecordatorioComprobante(
 ): Promise<{ success: boolean; error?: string }> {
   try {
     const html = templateRecordatorioComprobante(data);
-    const result = await resend.emails.send({
+    const result = await sendEmailIdempotent({
       from: FROM_EMAIL,
       to: data.customerEmail,
       subject: `⏳ Tu reserva de ${data.className} se cancela mañana`,
@@ -174,7 +196,7 @@ export async function sendEmailRecordatorio(
 ): Promise<{ success: boolean; error?: string }> {
   try {
     const html = templateRecordatorio(data);
-    const result = await resend.emails.send({
+    const result = await sendEmailIdempotent({
       from: FROM_EMAIL,
       to: data.customerEmail,
       subject: `⏰ Recordatorio: ${data.className} es mañana`,
@@ -209,7 +231,7 @@ export async function sendEmailAdminComprobanteSubido(
   }
   try {
     const html = templateAdminComprobanteSubido(data);
-    const result = await resend.emails.send({
+    const result = await sendEmailIdempotent({
       from: FROM_EMAIL,
       to: adminEmails,
       subject: `📎 Comprobante subido: ${data.className}`,
@@ -245,7 +267,7 @@ export async function sendEmailAdminReservaNueva(
   }
   try {
     const html = templateAdminReservaNueva(data);
-    const result = await resend.emails.send({
+    const result = await sendEmailIdempotent({
       from: FROM_EMAIL,
       to: adminEmails,
       subject: `🆕 Nueva reserva pendiente de pago: ${data.className}`,
@@ -280,7 +302,7 @@ export async function sendEmailAdminConsultaNueva(
   }
   try {
     const html = templateAdminConsultaNueva(data);
-    const result = await resend.emails.send({
+    const result = await sendEmailIdempotent({
       from: FROM_EMAIL,
       to: adminEmails,
       subject: `✉️ Nueva consulta: ${data.typeLabel}`,
@@ -314,7 +336,7 @@ export async function sendEmailAdminDigest(
   }
   try {
     const html = templateAdminDigest(data);
-    const result = await resend.emails.send({
+    const result = await sendEmailIdempotent({
       from: FROM_EMAIL,
       to: adminEmails,
       subject: `☀️ Resumen del día — ${data.dateLabel}`,
@@ -347,7 +369,7 @@ export async function sendEmailAdminLowOccupancy(
   }
   try {
     const html = templateAdminLowOccupancy(data);
-    const result = await resend.emails.send({
+    const result = await sendEmailIdempotent({
       from: FROM_EMAIL,
       to: adminEmails,
       subject: `📉 Pocas reservas: ${data.className} (${data.classDateLabel})`,
@@ -375,7 +397,7 @@ export async function sendEmailReprogramacion(
 ): Promise<{ success: boolean; error?: string }> {
   try {
     const html = templateReprogramacion(data);
-    const result = await resend.emails.send({
+    const result = await sendEmailIdempotent({
       from: FROM_EMAIL,
       to: data.customerEmail,
       subject: `📅 ${data.className} cambió de fecha`,

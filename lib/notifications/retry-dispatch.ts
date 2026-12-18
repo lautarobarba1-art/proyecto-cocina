@@ -65,7 +65,10 @@ interface ReservationRow {
   customer_email: string;
   customer_phone: string | null;
   spots: number;
+  status?: string | null;
+  comprobante_url?: string | null;
   classes: {
+    is_cancelled?: boolean | null;
     title: string;
     date: string;
     start_time: string | null;
@@ -150,7 +153,7 @@ async function fetchReservation(
   supabase: SupabaseClient,
   reservationId: string,
 ): Promise<ReservationRow | null> {
-  const { data } = await supabase
+  const { data, error } = await supabase
     .from("reservations")
     .select(
       `
@@ -160,12 +163,46 @@ async function fetchReservation(
       customer_email,
       customer_phone,
       spots,
-      classes ( title, date, start_time, end_time, deposit_amount )
+      status,
+      comprobante_url,
+      classes ( title, date, start_time, end_time, deposit_amount, is_cancelled )
     `,
     )
     .eq("id", reservationId)
     .maybeSingle();
+  // Un error transitorio de lectura NO debe confundirse con "la reserva ya no
+  // existe": si no, se retiraba para siempre un aviso que sí había que mandar.
+  if (error) throw new Error(`fetch de reserva falló: ${error.message}`);
   return (data as unknown as ReservationRow | null) ?? null;
+}
+
+/** Evento ya no aplica por el estado actual de la reserva/clase. */
+const STALE = Symbol("stale");
+
+/**
+ * Un aviso que falló hace horas puede haber quedado desactualizado: reenviarlo
+ * confundiría al cliente (p. ej. "falta el comprobante" a quien ya lo subió o
+ * a quien ya canceló). Devuelve true si no corresponde reenviarlo.
+ */
+function isStale(ev: NotificationEventType, template: string | null, r: ReservationRow): boolean {
+  const status = r.status ?? null;
+  const classCancelled = r.classes?.is_cancelled === true;
+  const isCancelNotice = ev === "cancelacion";
+
+  if (isCancelNotice) return false; // avisan justamente de una cancelación
+  if (status === "cancelled" && ev !== "reserva_nueva_admin") return true;
+  if (classCancelled && ev !== "reserva_nueva_admin") return true;
+
+  if (ev === "recordatorio_comprobante") {
+    if (status !== null && status !== "pending") return true;
+    if (r.comprobante_url) return true;
+  }
+  if (ev === "reserva_confirmada" && status !== null && status !== "pending") {
+    // el correo "falta confirmar el pago" ya no tiene sentido
+    return true;
+  }
+  void template;
+  return false;
 }
 
 /**
@@ -177,17 +214,18 @@ async function redispatch(
   supabase: SupabaseClient,
   row: FailedRow,
   deps: NotifyDeps,
-): Promise<NotifyResult | null> {
+): Promise<NotifyResult | null | typeof STALE> {
   const ev = row.event_type;
 
   if (ev === "consulta_nueva_admin") {
     const inquiryId = inquiryIdFromKey(row.deduplication_key);
     if (!inquiryId) return null;
-    const { data } = await supabase
+    const { data, error } = await supabase
       .from("inquiries")
       .select("id, customer_name, customer_email, type, payload")
       .eq("id", inquiryId)
       .maybeSingle();
+    if (error) throw new Error(`fetch de consulta falló: ${error.message}`);
     const inq = (data as unknown as InquiryRow | null) ?? null;
     if (!inq) return null;
     return notifyAdminNewInquiry(
@@ -209,6 +247,8 @@ async function redispatch(
   if (!row.reservation_id) return null;
   const r = await fetchReservation(supabase, row.reservation_id);
   if (!r) return null;
+
+  if (isStale(ev, row.template_name, r)) return STALE;
 
   const cls = r.classes;
   const className = cls?.title ?? "(clase)";
@@ -426,7 +466,7 @@ export async function runNotificationRetries(
   metrics.checked = rows.length;
 
   for (const row of rows) {
-    let result: NotifyResult | null;
+    let result: NotifyResult | null | typeof STALE;
     try {
       result = await redispatch(supabase, row, deps);
     } catch (err) {
@@ -435,6 +475,14 @@ export async function runNotificationRetries(
         err instanceof Error ? err.message : String(err),
       );
       metrics.stillFailing += 1;
+      continue;
+    }
+
+    if (result === STALE) {
+      // El estado cambió desde que falló el aviso: ya no hay que mandarlo.
+      const retired = await retirePermanently(supabase, row, "retry_stale");
+      if (retired) metrics.permanentlyRetired += 1;
+      else metrics.unsupported += 1;
       continue;
     }
 

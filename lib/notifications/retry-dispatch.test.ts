@@ -12,7 +12,10 @@ interface MockReservation {
   customer_email: string;
   customer_phone: string | null;
   spots: number;
+  status?: string;
+  comprobante_url?: string | null;
   classes: {
+    is_cancelled?: boolean;
     title: string;
     date: string;
     start_time: string | null;
@@ -25,6 +28,7 @@ function createMockSupabase(opts: {
   failedRows?: Record<string, unknown>[];
   reservations?: Record<string, MockReservation>;
   inquiries?: Record<string, Record<string, unknown>>;
+  reservationReadError?: boolean;
 }) {
   const failedRows = opts.failedRows ?? [];
   const reservations = opts.reservations ?? {};
@@ -44,6 +48,9 @@ function createMockSupabase(opts: {
         return b;
       },
       async maybeSingle() {
+        if (opts.reservationReadError) {
+          return { data: null, error: { message: "connection reset" } };
+        }
         return { data: (wantedId && store[wantedId]) || null, error: null };
       },
     };
@@ -327,4 +334,64 @@ test("un envío que vuelve a fallar en el reintento se cuenta como stillFailing"
 
   assert.equal(metrics.retried, 0);
   assert.equal(metrics.stillFailing, 1);
+});
+
+test("un error transitorio al leer la reserva NO retira la fila (se cuenta como stillFailing)", async () => {
+  const { client, completeCalls } = createMockSupabase({
+    failedRows: [failedRow()],
+    reservations: { "res-1": reservationRow() },
+    reservationReadError: true,
+  });
+
+  const metrics = await runNotificationRetries(client, {
+    sendEmailReservaConfirmacion: async () => ({ success: true }),
+  });
+
+  assert.equal(metrics.permanentlyRetired, 0);
+  assert.equal(metrics.stillFailing, 1);
+  assert.equal(completeCalls.length, 0);
+});
+
+test("recordatorio de comprobante fallido: si la reserva ya subió comprobante, se retira sin enviar", async () => {
+  let sent = 0;
+  const { client, completeCalls } = createMockSupabase({
+    failedRows: [
+      failedRow({
+        event_type: "recordatorio_comprobante",
+        template_name: "recordatorio_comprobante",
+        deduplication_key: "recordatorio_comprobante:res-1",
+      }),
+    ],
+    reservations: { "res-1": reservationRow({ comprobante_url: "res-1/x.png", status: "pending" }) },
+  });
+
+  const metrics = await runNotificationRetries(client, {
+    sendEmailRecordatorioComprobante: async () => {
+      sent += 1;
+      return { success: true };
+    },
+  });
+
+  assert.equal(sent, 0);
+  assert.equal(metrics.permanentlyRetired, 1);
+  assert.equal(completeCalls[0].p_retryable, false);
+  assert.equal(completeCalls[0].p_error_code, "retry_stale");
+});
+
+test("aviso fallido de una reserva ya cancelada se retira sin enviar", async () => {
+  let sent = 0;
+  const { client } = createMockSupabase({
+    failedRows: [failedRow()],
+    reservations: { "res-1": reservationRow({ status: "cancelled" }) },
+  });
+
+  const metrics = await runNotificationRetries(client, {
+    sendEmailReservaConfirmacion: async () => {
+      sent += 1;
+      return { success: true };
+    },
+  });
+
+  assert.equal(sent, 0);
+  assert.equal(metrics.permanentlyRetired, 1);
 });
