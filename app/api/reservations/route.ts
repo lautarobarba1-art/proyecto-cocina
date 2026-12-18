@@ -6,6 +6,7 @@ import {
   notifyAdminNewReservation,
 } from "@/lib/notifications/notify";
 import { siteContact } from "@/lib/site/contact";
+import { validateReservationBody } from "@/lib/reservations/validate";
 
 export async function POST(req: Request) {
   const rl = await checkReservationsLimit(getIp(req));
@@ -26,47 +27,33 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: "invalid_json" }, { status: 400 });
   }
 
+  if (typeof body !== "object" || body === null || Array.isArray(body)) {
+    return NextResponse.json({ error: "missing_or_invalid_fields" }, { status: 400 });
+  }
   const payload = body as Record<string, unknown>;
 
-  // Normalizar nombres de campos (el form manda name/email/phone, el endpoint espera customerName/customerEmail/customerPhone)
-  const classId = payload.classId as string;
-  const spots = parseInt(String(payload.spots ?? 1), 10);
-  const customerName = (payload.name ?? payload.customerName) as string;
-  const customerEmail = (payload.email ?? payload.customerEmail) as string;
-  const customerPhone = (payload.phone ?? payload.customerPhone) as string | null;
-  const notes = (payload.notes ?? payload.messages) as string | null;
-  const honeypot = (payload.honeypot ?? "") as string;
-
-  // Validar honeypot
-  if (honeypot) {
+  // Honeypot: responder "ok" sin hacer nada (no revelar la detección al bot).
+  if (payload.honeypot) {
     return NextResponse.json({ ok: true }, { status: 200 });
   }
 
-  // Validar campos requeridos
-  const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-  const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-  if (
-    !classId ||
-    !UUID_RE.test(classId) ||
-    !spots ||
-    spots < 1 ||
-    spots > 15 ||
-    !customerName ||
-    !customerEmail ||
-    !EMAIL_RE.test(customerEmail)
-  ) {
+  // Validar y normalizar tipos, largos, email (minúsculas), teléfono, spots y key.
+  const parsed = validateReservationBody(payload);
+  if (!parsed.ok) {
     return NextResponse.json(
       { error: "missing_or_invalid_fields" },
       { status: 400 },
     );
   }
-
-  if (customerName.length > 120) {
-    return NextResponse.json({ error: "missing_or_invalid_fields" }, { status: 400 });
-  }
-  if (notes && notes.length > 1000) {
-    return NextResponse.json({ error: "missing_or_invalid_fields" }, { status: 400 });
-  }
+  const {
+    classId,
+    spots,
+    customerName,
+    customerEmail,
+    customerPhone,
+    notes,
+    idempotencyKey,
+  } = parsed.value;
 
   const supabase = getSupabaseAdmin();
 
@@ -88,9 +75,9 @@ export async function POST(req: Request) {
     p_class_id: classId,
     p_customer_email: customerEmail,
     p_customer_name: customerName,
-    p_customer_phone: customerPhone ?? null,
-    p_idempotency_key: payload.idempotencyKey as string,
-    p_notes: notes ?? null,
+    p_customer_phone: customerPhone,
+    p_idempotency_key: idempotencyKey,
+    p_notes: notes,
     p_spots: spots,
   });
 
@@ -129,6 +116,26 @@ export async function POST(req: Request) {
 
   const created = data[0];
   const reservationId = created.reservation_id;
+
+  // Reintento con la misma idempotency key: la RPC devuelve la reserva original
+  // (was_created = false). Solo la exponemos si coincide con esta solicitud
+  // (misma clase y mismo email); si no, es una colisión de claves y no se
+  // devuelve el id de una reserva ajena. No se reenvían notificaciones.
+  if (created.was_created === false) {
+    const { data: existing } = await supabase
+      .from("reservations")
+      .select("class_id, customer_email")
+      .eq("id", reservationId)
+      .maybeSingle();
+    if (
+      !existing ||
+      existing.class_id !== classId ||
+      String(existing.customer_email).toLowerCase() !== customerEmail
+    ) {
+      return NextResponse.json({ error: "duplicate" }, { status: 409 });
+    }
+    return NextResponse.json({ ok: true, id: reservationId }, { status: 200 });
+  }
 
   // Obtener datos de la clase para las notificaciones
   const { data: cls } = await supabase
@@ -172,7 +179,7 @@ export async function POST(req: Request) {
       classId,
       customerName,
       customerEmail,
-      customerPhone: customerPhone ?? null,
+      customerPhone,
       className: cls?.title ?? "(clase)",
       classDateISO: cls?.date ?? "",
       spots,
