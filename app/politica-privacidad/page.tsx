@@ -23,7 +23,7 @@ export default function PoliticaPrivacidadPage() {
         </h1>
 
         <p className="mt-3 font-mono text-[0.6rem] font-medium uppercase tracking-widest text-carbon/40">
-          Última actualización: junio de 2026
+          Última actualización: diciembre de 2026
         </p>
 
         <div className="mt-14 max-w-[68ch] space-y-10">
@@ -51,17 +51,29 @@ export default function PoliticaPrivacidadPage() {
               2. Datos que recopilamos
             </h2>
             <p className="mt-3 font-body text-[0.95rem] leading-[1.8] text-carbon/70">
-              Únicamente recopilamos los datos que vos mismo/a nos proporcionás al completar los
-              formularios de contacto o consulta de eventos privados:
+              Recopilamos los datos que vos mismo/a nos proporcionás al usar el sitio:
             </p>
             <ul className="mt-3 list-inside list-disc space-y-1 font-body text-[0.95rem] leading-[1.8] text-carbon/70">
-              <li>Nombre</li>
-              <li>Dirección de correo electrónico</li>
-              <li>Mensaje o descripción del evento</li>
-              <li>Fecha tentativa (formulario de eventos)</li>
+              <li>
+                <strong className="font-semibold text-carbon/90">Formularios de contacto y eventos:</strong>{" "}
+                nombre, correo electrónico, mensaje o descripción del evento y fecha tentativa.
+              </li>
+              <li>
+                <strong className="font-semibold text-carbon/90">Reservas de clases:</strong> nombre,
+                correo electrónico, teléfono (opcional), cantidad de lugares, notas que quieras
+                dejarnos (por ejemplo, restricciones alimentarias) y el comprobante de la
+                transferencia de la seña (imagen o PDF), que puede incluir datos bancarios tuyos
+                como titular y número de operación.
+              </li>
+              <li>
+                <strong className="font-semibold text-carbon/90">Datos técnicos:</strong> tu
+                dirección IP, que se usa de forma transitoria para limitar envíos repetidos
+                (protección contra abuso).
+              </li>
             </ul>
             <p className="mt-3 font-body text-[0.95rem] leading-[1.8] text-carbon/70">
-              No recopilamos datos de facturación, documentos de identidad ni información sensible.
+              Te pedimos que no incluyas en las notas o mensajes información sensible innecesaria.
+              No recopilamos documentos de identidad ni datos de tarjetas.
             </p>
           </section>
 
@@ -92,9 +104,10 @@ export default function PoliticaPrivacidadPage() {
               5. Conservación de datos
             </h2>
             <p className="mt-3 font-body text-[0.95rem] leading-[1.8] text-carbon/70">
-              Conservamos tus datos durante el tiempo necesario para gestionar tu consulta y, como
-              máximo, doce (12) meses desde el último contacto. Transcurrido ese plazo, los datos
-              son eliminados de nuestros sistemas.
+              Conservamos tus datos durante el tiempo necesario para gestionar tu consulta o tu
+              reserva y cumplir obligaciones administrativas. Podés pedirnos en cualquier momento
+              que eliminemos tus datos, incluidos los comprobantes de pago que hayas subido
+              (ver sección 7).
             </p>
           </section>
 
@@ -112,7 +125,8 @@ export default function PoliticaPrivacidadPage() {
               <li>
                 <strong className="font-semibold text-carbon/90">Supabase Inc.</strong> (Estados Unidos)
                 — base de datos y autenticación. Almacena nombre, correo electrónico y teléfono de
-                quienes realizan reservas o consultas.
+                quienes realizan reservas o consultas, y guarda los comprobantes de transferencia
+                que se suben.
               </li>
               <li>
                 <strong className="font-semibold text-carbon/90">Vercel Inc.</strong> (Estados Unidos)
@@ -123,6 +137,11 @@ export default function PoliticaPrivacidadPage() {
                 <strong className="font-semibold text-carbon/90">Resend Inc.</strong> (Estados Unidos)
                 — envío de correos electrónicos de confirmación. Recibe nombre y dirección de correo
                 para entregar los mensajes transaccionales.
+              </li>
+              <li>
+                <strong className="font-semibold text-carbon/90">Upstash Inc.</strong> (Estados
+                Unidos) — límite de envíos repetidos. Procesa de forma transitoria la dirección IP
+                desde la que se envía un formulario.
               </li>
             </ul>
             <p className="mt-3 font-body text-[0.95rem] leading-[1.8] text-carbon/70">
@@ -140,10 +159,10 @@ export default function PoliticaPrivacidadPage() {
               En cumplimiento de la Ley 25.326 podés ejercer los derechos de acceso, rectificación,
               supresión y oposición escribiendo a{" "}
               <a
-                href="mailto:hola@menesteres.com"
+                href="mailto:menesterescocina@gmail.com"
                 className="underline decoration-carbon/25 underline-offset-2 transition-colors hover:text-terracota"
               >
-                hola@menesteres.com
+                menesterescocina@gmail.com
               </a>
               . Te responderemos dentro de los plazos establecidos por la normativa vigente.
             </p>
@@ -158,7 +177,8 @@ export default function PoliticaPrivacidadPage() {
               8. Cookies
             </h2>
             <p className="mt-3 font-body text-[0.95rem] leading-[1.8] text-carbon/70">
-              Este sitio usa únicamente cookies técnicas necesarias para el funcionamiento. Podés
+              Este sitio usa únicamente cookies técnicas necesarias para el funcionamiento (por
+              ejemplo, la sesión del panel de administración). Podés
               leer más en nuestra{" "}
               <Link
                 href="/politica-de-cookies"
