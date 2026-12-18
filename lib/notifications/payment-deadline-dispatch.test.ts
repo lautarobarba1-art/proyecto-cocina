@@ -23,6 +23,7 @@ function createMockSupabase(
   const claimCalls: Array<Record<string, unknown>> = [];
   const completeCalls: Array<Record<string, unknown>> = [];
   const updateCalls: Array<Record<string, unknown>> = [];
+  const guardIs: Array<[string, unknown]> = [];
   let idCounter = 0;
 
   const client = {
@@ -43,21 +44,26 @@ function createMockSupabase(
             },
           };
         },
-        // Cancelación: .update().eq().eq().select().maybeSingle()
+        // Cancelación: .update().eq().eq().is().select().maybeSingle()
         update(payload: Record<string, unknown>) {
           return {
             eq(_col: string, _val: unknown) {
               return {
                 eq(_col2: string, _val2: unknown) {
                   return {
-                    select(_cols: string) {
+                    is(col3: string, val3: unknown) {
+                      guardIs.push([col3, val3]);
                       return {
-                        async maybeSingle() {
-                          updateCalls.push(payload);
-                          if (opts.cancelReturnsNull) {
-                            return { data: null, error: null };
-                          }
-                          return { data: { id: "res-cancelled" }, error: null };
+                        select(_cols: string) {
+                          return {
+                            async maybeSingle() {
+                              updateCalls.push(payload);
+                              if (opts.cancelReturnsNull) {
+                                return { data: null, error: null };
+                              }
+                              return { data: { id: "res-cancelled" }, error: null };
+                            },
+                          };
                         },
                       };
                     },
@@ -99,6 +105,7 @@ function createMockSupabase(
     claimCalls,
     completeCalls,
     updateCalls,
+    guardIs,
   };
 }
 
@@ -179,7 +186,7 @@ test("reserva de 30h (ya pasó la ventana pero < 48h): no se avisa ni se cancela
 });
 
 test("reserva creada hace 50h sin comprobante: se cancela y se avisa al cliente", async () => {
-  const { client, updateCalls } = createMockSupabase([
+  const { client, updateCalls, guardIs } = createMockSupabase([
     reserva({ created_at: "2026-09-08T10:00:00.000Z" }),
   ]);
   const s = fakeSenders();
@@ -190,6 +197,8 @@ test("reserva creada hace 50h sin comprobante: se cancela y se avisa al cliente"
   assert.equal(metrics.remindersSent, 0);
   assert.equal(updateCalls.length, 1);
   assert.equal(updateCalls[0].status, "cancelled");
+  // El UPDATE debe llevar la guarda anti-carrera con el comprobante.
+  assert.deepEqual(guardIs, [["comprobante_url", null]]);
   assert.equal(s.getExpirations().length, 1);
   assert.deepEqual(s.getExpirations()[0], ["ana@example.com", "Ana", "Cocina italiana"]);
 });

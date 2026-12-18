@@ -38,7 +38,7 @@ const REMINDER_WINDOW_MAX_HOURS = 25;
 /**
  * A diferencia del recordatorio, no hace falta ventana acá: una vez pasadas
  * las 48hs la condición queda verdadera para siempre hasta que se cancele, y
- * cancelar es idempotente (`.eq("status", "pending")` en el UPDATE) — no hay
+ * cancelar es idempotente (`.eq("status", "pending")` y `.is("comprobante_url", null)` en el UPDATE) — no hay
  * riesgo de "cancelar dos veces" aunque el cron la vea vencida en varias
  * corridas seguidas.
  */
@@ -121,6 +121,9 @@ export async function runPaymentDeadlineChecks(
         .update({ status: "cancelled", cancelled_at: now.toISOString() })
         .eq("id", row.id)
         .eq("status", "pending")
+        // Guarda anti-carrera: si el cliente subió el comprobante entre la lectura de
+        // candidatas y este UPDATE, no cancelamos (no castigar a quien ya pagó).
+        .is("comprobante_url", null)
         .select("id")
         .maybeSingle();
 
